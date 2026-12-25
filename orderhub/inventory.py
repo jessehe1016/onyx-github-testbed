@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from typing import Dict, List
 
@@ -30,7 +31,11 @@ class StockItem:
 
 
 class Inventory:
-    """In-memory stock ledger for a :class:`~orderhub.catalog.Catalog`."""
+    """In-memory stock ledger for a :class:`~orderhub.catalog.Catalog`.
+
+    Fixes #2: all mutating operations are serialised by a reentrant lock so
+    that the availability check and the reservation write happen atomically.
+    """
 
     DEFAULT_LOW_STOCK_THRESHOLD = 5
 
@@ -39,6 +44,7 @@ class Inventory:
             raise InventoryError("catalog is required")
         self.catalog = catalog
         self._items: Dict[str, StockItem] = {}
+        self._lock = threading.RLock()
         # Issue #11: the low-stock threshold is fixed at 5 and cannot be
         # configured per deployment.
         self.low_stock_threshold = self.DEFAULT_LOW_STOCK_THRESHOLD
@@ -48,7 +54,9 @@ class Inventory:
 
         Production code keeps this as a no-op. Concurrency regression tests
         override it (for example with ``time.sleep``) to widen the race
-        window of :meth:`reserve` deterministically.
+        window of :meth:`reserve` deterministically. The hook is invoked while
+        the lock is held, so overriding it must not block on another thread
+        that needs the same lock.
         """
         return None
 
@@ -57,12 +65,13 @@ class Inventory:
         self.catalog.get(sku)  # validates that the SKU exists
         if quantity < 0:
             raise InventoryError("quantity must not be negative")
-        item = self._items.get(sku)
-        if item is None:
-            item = StockItem(sku=sku)
-            self._items[sku] = item
-        item.on_hand = quantity
-        return item
+        with self._lock:
+            item = self._items.get(sku)
+            if item is None:
+                item = StockItem(sku=sku)
+                self._items[sku] = item
+            item.on_hand = quantity
+            return item
 
     def get_item(self, sku: str) -> StockItem:
         try:
@@ -71,67 +80,67 @@ class Inventory:
             raise InventoryError(f"No stock record for SKU: {sku}") from exc
 
     def reserve(self, sku: str, quantity: int) -> StockItem:
-        """Reserve ``quantity`` units for a pending order.
-
-        Issue #2: the availability check and the reservation write are two
-        separate steps without any lock. Two concurrent callers can both pass
-        the check and over-reserve stock (oversell / negative availability).
-        """
+        """Atomically reserve ``quantity`` units for a pending order."""
         if quantity <= 0:
             raise InventoryError("reservation quantity must be positive")
-        item = self._items.get(sku)
-        if item is None:
-            raise InventoryError(f"No stock record for SKU: {sku}")
-        if item.available < quantity:
-            raise InventoryError(
-                f"Insufficient stock for SKU {sku}: "
-                f"available={item.available}, requested={quantity}"
-            )
-        self._post_check_hook()
-        item.reserved += quantity
-        return item
+        with self._lock:
+            item = self._items.get(sku)
+            if item is None:
+                raise InventoryError(f"No stock record for SKU: {sku}")
+            if item.available < quantity:
+                raise InventoryError(
+                    f"Insufficient stock for SKU {sku}: "
+                    f"available={item.available}, requested={quantity}"
+                )
+            self._post_check_hook()
+            item.reserved += quantity
+            return item
 
     def release(self, sku: str, quantity: int) -> StockItem:
         """Release previously reserved units (order cancelled)."""
         if quantity <= 0:
             raise InventoryError("release quantity must be positive")
-        item = self.get_item(sku)
-        if item.reserved < quantity:
-            raise InventoryError(
-                f"Cannot release {quantity} units for {sku}: reserved={item.reserved}"
-            )
-        item.reserved -= quantity
-        return item
+        with self._lock:
+            item = self.get_item(sku)
+            if item.reserved < quantity:
+                raise InventoryError(
+                    f"Cannot release {quantity} units for {sku}: reserved={item.reserved}"
+                )
+            item.reserved -= quantity
+            return item
 
     def commit(self, sku: str, quantity: int) -> StockItem:
         """Commit reserved units: stock leaves the warehouse (order shipped)."""
         if quantity <= 0:
             raise InventoryError("commit quantity must be positive")
-        item = self.get_item(sku)
-        if item.reserved < quantity:
-            raise InventoryError(
-                f"Cannot commit {quantity} units for {sku}: reserved={item.reserved}"
-            )
-        if item.on_hand < quantity:
-            raise InventoryError(
-                f"Cannot commit {quantity} units for {sku}: on_hand={item.on_hand}"
-            )
-        item.reserved -= quantity
-        item.on_hand -= quantity
-        return item
+        with self._lock:
+            item = self.get_item(sku)
+            if item.reserved < quantity:
+                raise InventoryError(
+                    f"Cannot commit {quantity} units for {sku}: reserved={item.reserved}"
+                )
+            if item.on_hand < quantity:
+                raise InventoryError(
+                    f"Cannot commit {quantity} units for {sku}: on_hand={item.on_hand}"
+                )
+            item.reserved -= quantity
+            item.on_hand -= quantity
+            return item
 
     def low_stock(self) -> List[StockItem]:
         """Return items whose available quantity is at or below the threshold."""
-        items = [
-            item
-            for item in self._items.values()
-            if item.available <= self.low_stock_threshold
-        ]
+        with self._lock:
+            items = [
+                item
+                for item in self._items.values()
+                if item.available <= self.low_stock_threshold
+            ]
         return sorted(items, key=lambda item: item.sku)
 
     def snapshot(self) -> Dict[str, Dict[str, int]]:
         """Return a plain-dict snapshot keyed by SKU."""
-        return {
-            sku: {"on_hand": i.on_hand, "reserved": i.reserved, "available": i.available}
-            for sku, i in sorted(self._items.items())
-        }
+        with self._lock:
+            return {
+                sku: {"on_hand": i.on_hand, "reserved": i.reserved, "available": i.available}
+                for sku, i in sorted(self._items.items())
+            }
