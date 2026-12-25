@@ -8,6 +8,7 @@ Each product is identified by a unique SKU and exposes a URL-friendly
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional
@@ -41,10 +42,14 @@ class Product:
     def slug(self) -> str:
         """URL-friendly identifier generated from ``name``.
 
-        Known limitation (issue #5): names without ASCII letters (for example
-        Chinese product names) currently produce an empty string.
+        Alternative fix for issue #5: fold accents, drop non-ASCII characters
+        and fall back to the literal ``"item"`` when nothing is left.
         """
-        return _SLUG_SEPARATOR.sub("-", self.name.lower()).strip("-")
+        normalized = (
+            unicodedata.normalize("NFKD", self.name).encode("ascii", "ignore").decode("ascii")
+        )
+        slug = _SLUG_SEPARATOR.sub("-", normalized.lower()).strip("-")
+        return slug or "item"
 
 
 class Catalog:
