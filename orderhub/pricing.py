@@ -66,12 +66,12 @@ class PricingEngine:
             self.register_coupon(coupon)
 
     def register_coupon(self, coupon: Coupon) -> None:
-        """Register (or replace) a coupon. Codes are stored as provided.
+        """Register (or replace) a coupon.
 
-        Known limitation (issue #9): codes are case-sensitive, so registering
-        ``SAVE10`` cannot be redeemed as ``save10``.
+        Fixes #9: coupon codes are normalised with ``strip().upper()`` so that
+        ``SAVE15``, ``save15`` and `` Save15 `` all refer to the same coupon.
         """
-        self._coupons[coupon.code] = coupon
+        self._coupons[coupon.code.strip().upper()] = coupon
 
     def coupons(self) -> List[Coupon]:
         return list(self._coupons.values())
@@ -91,16 +91,18 @@ class PricingEngine:
         """Apply ``code`` to ``subtotal`` and return ``(discount, payable)``.
 
         Fixes #1: the discount is rounded to cents (ROUND_HALF_UP) *before* it
-        is subtracted, so ``subtotal - discount == payable`` always holds.
+        is subtracted. Fixes #9: lookups ignore case and surrounding spaces.
 
         ``day`` is accepted for validity checks but currently ignored
         (issue #17: validity windows are not enforced).
         """
+        raw_code = code
+        code = code.strip().upper()
         if code not in self._coupons:
-            raise PricingError(f"Unknown coupon: {code}")
+            raise PricingError(f"Unknown coupon: {raw_code}")
         coupon = self._coupons[code]
         if not coupon.active:
-            raise PricingError(f"Coupon is not active: {code}")
+            raise PricingError(f"Coupon is not active: {raw_code}")
         subtotal = Decimal(str(subtotal))
         if subtotal < Decimal(str(coupon.min_subtotal)):
             raise PricingError("Order subtotal does not meet the coupon minimum")
