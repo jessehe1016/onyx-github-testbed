@@ -1,6 +1,6 @@
 # Inventory 模块
 
-源码：`orderhub/inventory.py` ・ 测试：`tests/test_inventory.py`、`tests/test_inventory_concurrency.py`
+源码：`orderhub/inventory.py` ・ 测试：`tests/test_inventory.py`、`tests/test_inventory_concurrency.py`、`tests/test_inventory_threshold.py`
 
 Inventory 维护每个 SKU 的库存计数器：
 
@@ -21,21 +21,23 @@ Inventory 维护每个 SKU 的库存计数器：
 | `low_stock()` | 返回 `available <= low_stock_threshold` 的条目，按 SKU 排序 | — |
 | `snapshot()` | 返回 `{sku: {on_hand, reserved, available}}` 纯字典快照 | — |
 
-## 并发安全
-
-`reserve()` 的「检查可用量 → 写入预留」必须是原子操作。1.0.0 起 `Inventory` 使用一把可重入锁（`threading.RLock`）保护 `set_stock / reserve / release / commit`，修复了 issue #2 的并发超卖问题（当时一次闪购中 `SKU-1042` 超卖 37 件）。
-
-回归测试 `tests/test_inventory_concurrency.py` 通过覆盖 `_post_check_hook()`（生产代码中为空操作，仅作测试缝隙）拉长竞态窗口，验证两个线程同时预占最后 1 件库存时恰好只有一个成功、`available` 永不为负。
-
-## 低库存阈值
-
-当前实现（0.9.x / 1.0.0-rc）中阈值固定为类常量 `DEFAULT_LOW_STOCK_THRESHOLD = 5`，无法按部署或仓库配置；`Inventory.low_stock()` 以 `available <= 5` 判定。
-
-**已知限制（issue #11）**：阈值需要支持构造时配置（例如大促期间把阈值调高到 20）。对应改动在 PR「feat(inventory): configurable low-stock threshold」中，合并后本文档会更新为：
+## 低库存阈值（1.0.0 起可配置）
 
 ```python
-inventory = Inventory(catalog, low_stock_threshold=20)
+inventory = Inventory(catalog)                      # 默认阈值 5
+inventory = Inventory(catalog, low_stock_threshold=20)  # 大促期间提前告警
 ```
+
+- `low_stock_threshold` 必须是非负整数（`bool`、`float`、字符串均抛 `InventoryError`）
+- `available <= low_stock_threshold` 即进入 `low_stock()` 清单
+- 默认值 `DEFAULT_LOW_STOCK_THRESHOLD = 5`
+- 该能力由 issue #11 的修复引入（`feat(inventory): configurable low-stock threshold`），回归测试为 `tests/test_inventory_threshold.py`
+
+## 并发安全
+
+`reserve()` 的「检查可用量 → 写入预留」必须是原子操作。1.0.0 起 `Inventory` 使用一把可重入锁（`threading.RLock`）保护 `set_stock / reserve / release / commit / low_stock / snapshot`，修复了 issue #2 的并发超卖问题（2026-10-03 闪购中 `SKU-1042` 超卖 37 件，事故复盘见 `docs/notes/incident-2026-10-03.txt`）。
+
+回归测试 `tests/test_inventory_concurrency.py` 通过覆盖 `_post_check_hook()`（生产代码中为空操作，仅作测试缝隙）拉长竞态窗口：两个线程同时预占最后 1 件库存时恰好一个成功、另一个收到 `InventoryError`，`available` 永不为负。
 
 ## 不变量
 
