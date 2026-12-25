@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Dict, List, Tuple
 
-from .utils import to_money
+from .utils import to_money, utc_now
 
 # Allowed status transitions. Terminal states map to an empty tuple.
 # Note: a paid order cannot jump to cancelled directly; it must be refunded.
@@ -57,8 +57,10 @@ class Order:
     shipping_fee: Decimal = Decimal("0")
     discount: Decimal = Decimal("0")
     status: str = "pending"
-    # Issue #14: uses the server's local time as a naive datetime instead of UTC.
-    created_at: datetime = field(default_factory=datetime.now)
+    # Fixes #14: timezone-aware UTC timestamp (offset +00:00) instead of naive
+    # server-local time. An explicit created_at passed by a caller is preserved
+    # as-is for backward compatibility with tests and imports.
+    created_at: datetime = field(default_factory=utc_now)
     history: List[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -99,9 +101,7 @@ class Order:
             )
         previous = self.status
         self.status = new_status
-        self.history.append(
-            f"{datetime.now().isoformat()} {previous}->{new_status}"
-        )
+        self.history.append(f"{utc_now().isoformat()} {previous}->{new_status}")
 
     def cancel(self, reason: str = "") -> None:
         """Cancel a pending order. Paid orders must use the refund flow."""
