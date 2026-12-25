@@ -90,6 +90,9 @@ class PricingEngine:
     ) -> Tuple[Decimal, Decimal]:
         """Apply ``code`` to ``subtotal`` and return ``(discount, payable)``.
 
+        Fixes #1: the discount is rounded to cents (ROUND_HALF_UP) *before* it
+        is subtracted, so ``subtotal - discount == payable`` always holds.
+
         ``day`` is accepted for validity checks but currently ignored
         (issue #17: validity windows are not enforced).
         """
@@ -102,12 +105,13 @@ class PricingEngine:
         if subtotal < Decimal(str(coupon.min_subtotal)):
             raise PricingError("Order subtotal does not meet the coupon minimum")
         if coupon.percent_off is not None:
-            # Issue #1: discount is not rounded to cents here, so totals can
-            # carry fractions of a cent (e.g. 0.001) into the invoice.
-            discount = subtotal * Decimal(coupon.percent_off) / Decimal(100)
+            discount = to_money(
+                subtotal * Decimal(coupon.percent_off) / Decimal(100)
+            )
         else:
-            discount = min(Decimal(str(coupon.amount_off)), subtotal)
-        return discount, subtotal - discount
+            discount = to_money(min(Decimal(str(coupon.amount_off)), subtotal))
+        payable = to_money(subtotal - discount)
+        return discount, payable
 
     def quote(
         self,
