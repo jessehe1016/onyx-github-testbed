@@ -44,9 +44,30 @@ total    = to_money(payable + shipping_fee)        # 1.0.0 起包含运费
 | 小计 12.50，减 20 元券 | min(20.00, 12.50) | discount = 12.50，payable = 0.00 |
 | 小计 199.00 + 运费 12.00，15% 券 | 199.00 − 29.85 + 12.00 | total = 181.15 |
 
-## 多券叠加
+## 多券叠加（提案，PR「feat(pricing): support stacking multiple coupons」评审中）
 
-v1.0 每个订单**只支持一张优惠券**（`quote()` 仅接受单个 `coupon_code`）。支持叠加的需求见 issue #3，设计方案与测试在开放中的 PR「feat(pricing): support stacking multiple coupons」分支上评审，尚未合入 `main`。
+> 本节内容只存在于该开放 PR 的分支上，**尚未合入 `main`**；`main` 上的 `quote()` 仍只接受单张优惠券（issue #3 保持 open）。
+
+新增方法：`PricingEngine.apply_coupons(subtotal, codes, day=None) -> (total_discount, payable)`。
+
+规则：
+
+1. 按传入顺序**逐张**核销：每张券以前一张券抵扣后的 `payable` 作为新的计算基数；
+2. 单笔订单最多叠加 `MAX_STACKED_COUPONS = 3` 张券；
+3. 同一优惠码（忽略大小写与空格后）不能重复出现；
+4. 空列表、重复券、超过 3 张、任一券无效（未注册 / `active=False` / 未达 `min_subtotal`）均抛 `PricingError`；
+5. 累计折扣不会超过小计：`total_discount <= subtotal`，`payable >= 0.00`；
+6. 顺序敏感：先百分比后固定金额与先固定金额后百分比结果不同。
+
+示例（小计 200.00）：
+
+| 叠加顺序 | 计算过程 | 累计折扣 | 应付 |
+| --- | --- | --- | --- |
+| `SAVE15` → `MINUS20` | 先 15%：200.00 × 15% = 30.00，余 170.00；再减 20.00 | 50.00 | 150.00 |
+| `MINUS20` → `SAVE15` | 先减 20.00，余 180.00；再 15%：27.00 | 47.00 | 153.00 |
+| `MINUS20` → `SAVE15`（小计 110） | 110 − 20 = 90，低于 `SAVE15` 的 100 门槛 → `PricingError` | — | — |
+
+测试：`tests/test_pricing_stacking.py`。后续工作：在 `quote()` 中增加 `coupon_codes` 参数（`quote_multi`），并评估与 `orderhub-billing` 折扣分摊逻辑的兼容性。
 
 ## 已知问题
 
