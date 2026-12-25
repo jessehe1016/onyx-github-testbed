@@ -1,6 +1,6 @@
 # Orders 模块
 
-源码：`orderhub/orders.py` ・ 测试：`tests/test_orders.py`
+源码：`orderhub/orders.py` ・ 测试：`tests/test_orders.py`、`tests/test_orders_utc.py`
 
 Orders 管理订单聚合根：行项目、金额汇总、状态机、历史轨迹与审计日志。
 
@@ -37,9 +37,16 @@ order=ORD-2026-0001 customer=alice@example.com status=pending total=427.90
 
 **已知安全问题（issue #8，open）**：审计行包含完整明文邮箱，违反 `SECURITY.md` 的脱敏要求。目标格式为 `customer=a***@example.com`（首字符 + `***@` + 域名）；修复前生产环境禁止直接落库该输出。
 
-## 时间戳
+## 时间戳（UTC，本 PR 修复 issue #14）
 
-**已知缺陷（issue #14，open）**：`created_at` 默认使用 `datetime.now()`（服务器本地时间、无时区），`history` 中的时间也没有 UTC 标记。在跨时区部署或统计日切（例如 `orderhub-analytics` 按 UTC 零点切分）时会产生偏差。修复 PR「fix(orders): store created_at in UTC」正在评审中，方案是统一使用 `orderhub.utils.utc_now()` 生成带时区的 UTC 时间（`+00:00`），JSON 序列化保留偏移量。
+本分支将订单时间统一为带时区的 UTC：
+
+- `created_at` 默认由 `orderhub.utils.utc_now()` 生成，`tzinfo` 为 `timezone.utc`，偏移量 `+00:00`；
+- `transition()` 追加的 `history` 记录同样使用 `utc_now()`；
+- `to_dict()` 的 `created_at` 保留 `+00:00` 偏移，例如 `2026-12-01T08:30:00+00:00`；
+- 调用方显式传入的 `created_at` 原样保留（兼容历史数据导入）。
+
+修复前（`main` 当前行为）使用 `datetime.now()`（服务器本地时间、无时区），跨时区部署或按 UTC 零点日切（`orderhub-analytics` 指标口径）时会产生偏差。回归测试：`tests/test_orders_utc.py`。
 
 ## 不变量
 
