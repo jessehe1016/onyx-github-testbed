@@ -1,0 +1,29 @@
+ORDERHUB BRANCH RELEASE CHECKLIST - BRANCH ONLY
+================================================
+
+Sentinel token for Onyx branch indexing tests: BRANCH_CHECKLIST_TOKEN_2026
+Branch: docs/onyx-connector-branch-test
+Base:   main (v1.0.0)
+
+This plain-text file exists ONLY on the branch above. It is never merged to
+main. If a search for BRANCH_CHECKLIST_TOKEN_2026 returns this file while the
+connector's Branch field is blank, the connector is not respecting the default
+branch.
+
+CHECKLIST
+---------
+[ ] 1. CI green on Python 3.10, 3.11 and 3.12.
+[ ] 2. Full unit test suite passes: python -m unittest discover -s tests -v.
+[ ] 3. CHANGELOG.md contains the target version section dated today (UTC).
+[ ] 4. pyproject.toml version equals the tag without the leading "v".
+[ ] 5. Release manager (jessehe1016) approved in #ops-orderhub.
+[ ] 6. Annotated tag created: git tag -a vX.Y.Z -m "OrderHub Core vX.Y.Z".
+[ ] 7. GitHub Release published from the tag with CHANGELOG notes.
+[ ] 8. Rollback target confirmed: previous tag is still deployed-able.
+
+BRANCH-ONLY ADDITIONS SINCE v1.0.0
+----------------------------------
+* docs/branch-guide/README.md  - Onyx branch indexing guide (this folder).
+* docs/branch-guide/branch-release-checklist.txt - this checklist.
+
+No source code differs between main and this branch.
