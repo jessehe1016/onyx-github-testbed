@@ -1,0 +1,60 @@
+INCIDENT POSTMORTEM - 2026-10-03 FLASH SALE OVERSELL (SEV-2)
+=============================================================
+
+Incident ID : INC-2026-10-03-01
+Duration    : 2026-10-03 20:00 - 21:12 CST (72 minutes)
+Affected    : SKU-1042 (Wireless Earbuds Pro), SKU-1042-B (Bundle)
+Impact      : 37 units oversold across 31 orders; 12 orders cancelled manually
+Author      : jessehe1016 (on-call)
+Status      : resolved in code, postmortem final
+
+WHAT HAPPENED
+-------------
+At 20:00 CST a flash sale opened with 50 units of SKU-1042 on hand. Within
+four seconds about 300 checkout requests arrived. Inventory.reserve() checked
+the available quantity and then wrote item.reserved as two separate steps
+without any lock. Two requests could both pass the check when only 1 unit was
+left. Result: reserved reached 87 while on_hand was 50; available dropped to
+-37. Orders were still created as "pending".
+
+DETECTION
+---------
+The daily low-stock alert fired at 20:04 because available was negative.
+On-call confirmed with the Inventory.snapshot() output.
+
+MITIGATION
+----------
+1. Checkout was paused for the two affected SKUs at 20:20.
+2. 31 affected orders in "pending" were reviewed; 12 could not be fulfilled
+   and were cancelled with customer apology coupons.
+3. On_hand was reconciled during a manual stock count on 2026-10-04.
+
+ROOT CAUSE
+----------
+Issue #2: non-atomic check-then-act in Inventory.reserve(). The code had no
+test covering concurrent reservations, so the race shipped in 0.9.0.
+
+ACTION ITEMS
+------------
+[ ] A1 (owner: jessehe1016) Serialize reserve/release/commit/set_stock with a
+    reentrant lock. Tracked by the PR "fix(inventory): guard stock reservation
+    with a lock" (Fixes #2). Regression test:
+    tests/test_inventory_concurrency.py.
+[ ] A2 (owner: jessehe1016) Add a low-stock threshold configuration so that
+    flash-sale SKUs can alert earlier than the fixed default of 5. Tracked
+    as issue #11 / PR "feat(inventory): configurable low-stock threshold".
+[ ] A3 (owner: platform-oncall) Add negative-availability check to the daily
+    ops checklist (done, item B.4 in docs/notes/ops-checklist.txt).
+
+LESSONS LEARNED
+---------------
+1. Any check-then-write on shared counters must be atomic or guarded.
+2. Test seams such as _post_check_hook() make race conditions reproducible in
+   unit tests instead of relying on production traffic.
+3. Fixed thresholds are not enough during flash sales; make thresholds
+   configurable per deployment.
+
+RELATED LINKS
+-------------
+Issue #2, issue #11, docs/runbooks/order-stuck-in-pending.md,
+docs/module-inventory.md, CHANGELOG.md (1.0.0 Fixed section).

@@ -1,0 +1,13 @@
+{
+  "_comment": "JSON fixture - NOT indexed by the Onyx GitHub connector (only .md/.mdx/.markdown/.rst/.txt and extensionless docs are indexed).",
+  "coupons": [
+    {"code": "SAVE15", "percent_off": 15, "min_subtotal": "100.00", "active": true},
+    {"code": "MINUS20", "amount_off": "20.00", "min_subtotal": "0.00", "active": true},
+    {"code": "SPRING10", "percent_off": 10, "min_subtotal": "50.00", "valid_from": "2026-03-01", "valid_until": "2026-03-31", "active": true},
+    {"code": "AUTUMN20", "percent_off": 20, "min_subtotal": "200.00", "valid_from": "2026-10-01", "valid_until": "2026-10-07", "active": true}
+  ],
+  "rounding_examples": [
+    {"subtotal": "33.33", "percent_off": 15, "expected_discount": "5.00", "expected_payable": "28.33"},
+    {"subtotal": "10.05", "percent_off": 10, "expected_discount": "1.01", "expected_payable": "9.04"}
+  ]
+}

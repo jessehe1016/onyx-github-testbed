@@ -1,0 +1,12 @@
+# Module ownership for OrderHub Core.
+# OrderHub follows a lightweight review model: the repository owner reviews
+# every change before it is merged into the protected `main` branch.
+
+*                       @jessehe1016
+
+/orderhub/catalog.py    @jessehe1016
+/orderhub/pricing.py    @jessehe1016
+/orderhub/inventory.py  @jessehe1016
+/orderhub/orders.py     @jessehe1016
+/docs/                  @jessehe1016
+/.github/               @jessehe1016

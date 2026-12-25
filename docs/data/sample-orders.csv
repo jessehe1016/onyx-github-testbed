@@ -1,0 +1,7 @@
+﻿order_id,customer_email,sku,quantity,unit_price,discount,shipping_fee,total,status,created_at
+ORD-2026-0001,alice@example.com,SKU-1001,1,199.00,29.85,12.00,181.15,paid,2026-11-02T10:15:00+08:00
+ORD-2026-0002,bob@example.com,SKU-1002,1,329.00,0.00,0.00,329.00,shipped,2026-11-02T11:02:00+08:00
+ORD-2026-0003,carol@example.com,SKU-1003,3,29.90,0.00,8.00,97.70,pending,2026-11-03T09:40:00+08:00
+ORD-2026-0004,dave@example.com,SKU-1001,2,199.00,59.70,12.00,350.30,cancelled,2026-11-03T14:22:00+08:00
+ORD-2026-0005,erin@example.com,SKU-1002,1,329.00,49.35,0.00,279.65,delivered,2026-11-04T08:05:00+08:00
+ORD-2026-0006,frank@example.com,SKU-1003,1,29.90,0.00,8.00,37.90,refunded,2026-11-04T16:48:00+08:00

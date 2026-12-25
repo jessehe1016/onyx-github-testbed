@@ -1,0 +1,42 @@
+import { Callout } from "../components/Callout";
+
+# Checkout Flow（结账流程）
+
+本指南描述从购物车到订单创建的完整调用顺序，面向接入 OrderHub Core 的前端与后端研发。
+
+<Callout type="info">
+  本页是 `.mdx` 文档：包含 JSX 组件引用，用于验证文档索引对 MDX 的支持。
+</Callout>
+
+## 时序
+
+1. **读取目录**：前端调用 `Catalog.search(keyword)` 或 `Catalog.list_active(category)` 展示商品。
+2. **计算报价**：服务端调用 `PricingEngine.quote(items, coupon_code="SAVE15", shipping_fee="12.00")`，返回 `subtotal / discount / shipping / total`。
+3. **预占库存**：用户点击「提交订单」后，服务端对每个 SKU 调用 `Inventory.reserve(sku, quantity)`。任何一行失败都必须对已预占的行执行 `release()`（补偿事务）。
+4. **创建订单**：`Order(order_id, customer_email)`，逐行 `add_line(OrderLine(...))`，写入 `discount` 与 `shipping_fee`。
+5. **等待支付**：订单保持 `pending`。支付回调成功后 `transition("paid")`，随后对已预占库存执行 `commit()`。
+
+## 失败分支
+
+| 失败点 | 处理 |
+| --- | --- |
+| 报价阶段 `Unknown coupon` | 提示优惠码无效，不创建订单 |
+| 报价阶段 `below the coupon minimum` | 提示未达最低消费门槛 |
+| 预占阶段 `Insufficient stock` | 释放已预占库存并提示库存不足 |
+| 支付超时（30 分钟） | `Order.cancel("payment timeout")` 并 `Inventory.release()` |
+
+## 示例：构造报价
+
+```python
+from decimal import Decimal
+from orderhub.pricing import Coupon, PricingEngine
+
+engine = PricingEngine([Coupon(code="SAVE15", percent_off=15, min_subtotal=Decimal("100.00"))])
+quote = engine.quote([(Decimal("199.00"), 1)], coupon_code="save15", shipping_fee=Decimal("12.00"))
+# {"subtotal": Decimal("199.00"), "discount": Decimal("29.85"),
+#  "shipping": Decimal("12.00"), "total": Decimal("181.15")}
+```
+
+<Callout type="warning">
+  优惠券有效期尚未在引擎内校验（issue #17）。结账页必须在调用 `quote()` 之前自行检查券的 `valid_from` / `valid_until`。
+</Callout>

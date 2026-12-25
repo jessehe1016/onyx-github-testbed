@@ -1,0 +1,41 @@
+ORDERHUB DAILY OPS CHECKLIST (text version, reviewed 2026-12-01)
+================================================================
+
+Every day, before 09:30 CST, the on-call engineer verifies the items below.
+This checklist is a plain text file on purpose: it is copied into the incident
+channel and attached to the handover note.
+
+A. ORDER PIPELINE
+[ ] 1. Count orders stuck in "pending" for more than 15 minutes.
+       Healthy baseline: 0. Warning threshold: 5. See runbook
+       docs/runbooks/order-stuck-in-pending.md.
+[ ] 2. Count orders in "paid" without a shipment record after 24 hours.
+[ ] 3. Check the payment callback lag: p95 must stay below 60 seconds.
+
+B. STOCK HEALTH
+[ ] 4. Review the low_stock() list. Default threshold is 5 available units.
+       Any SKU with available < 0 is a SEV-1 incident (oversell).
+[ ] 5. Confirm reserved units older than 2 hours are released or escalated.
+
+C. PRICING AND PROMOTIONS
+[ ] 6. Confirm active coupon campaigns match the marketing calendar.
+[ ] 7. Spot-check three quotes: subtotal - discount + shipping must equal total.
+[ ] 8. Remember: coupon validity windows are NOT enforced by the engine yet
+       (issue #17). Manual check of expired codes is required on campaign
+       end dates.
+
+D. AUDIT AND SECURITY
+[ ] 9. Verify audit export does not contain plaintext customer emails.
+       Known gap: issue #8 (audit_entry prints the raw email). Until fixed,
+       the export job must run with masking enabled.
+[ ] 10. Confirm no secrets were committed: grep the latest commits for
+        "token", "password" and "BEGIN PRIVATE KEY".
+
+E. ACCESS REVIEW
+[ ] 11. Private repositories: orderhub-billing, orderhub-analytics, orderhub-admin.
+        Confirm the collaborator list matches the access matrix in
+        docs/security-policy.md (reviewed weekly on Mondays).
+[ ] 12. Confirm no pending repository invitations older than 7 days.
+
+Escalation: #ops-orderhub (Slack) / pager rotation in orderhub-admin.
+Owner of this checklist: platform-oncall. Last incident review: 2026-10-03.

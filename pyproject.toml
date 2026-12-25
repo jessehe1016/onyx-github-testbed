@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orderhub"
+version = "1.0.0"
+description = "OrderHub core: catalog, pricing, inventory and order lifecycle (Onyx GitHub connector testbed)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "OrderHub Authors", email = "451074008@qq.com" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/jessehe1016/onyx-github-testbed"
+Changelog = "https://github.com/jessehe1016/onyx-github-testbed/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+packages = ["orderhub"]

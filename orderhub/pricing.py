@@ -1,0 +1,138 @@
+"""Pricing engine: coupons, discounts and order quotes.
+
+All monetary results are ``Decimal`` values in CNY. See ``docs/module-pricing.md``
+for the business rules and the known issues tracked in this module.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from .utils import to_money
+
+
+class PricingError(ValueError):
+    """Raised when a pricing rule is violated (unknown coupon, minimum, ...)."""
+
+
+@dataclass(frozen=True)
+class Coupon:
+    """A discount coupon.
+
+    Exactly one of ``percent_off`` (1-100) or ``amount_off`` (> 0, CNY) must be
+    provided. ``valid_from`` and ``valid_until`` are inclusive dates.
+    """
+
+    code: str
+    percent_off: Optional[int] = None
+    amount_off: Optional[Decimal] = None
+    min_subtotal: Decimal = Decimal("0")
+    valid_from: Optional[date] = None
+    valid_until: Optional[date] = None
+    active: bool = True
+
+    def __post_init__(self) -> None:
+        if (self.percent_off is None) == (self.amount_off is None):
+            raise PricingError(
+                "Coupon must define exactly one of percent_off or amount_off"
+            )
+        if self.percent_off is not None and not (0 < self.percent_off <= 100):
+            raise PricingError("percent_off must be between 1 and 100")
+        if self.amount_off is not None and Decimal(str(self.amount_off)) <= 0:
+            raise PricingError("amount_off must be positive")
+        if Decimal(str(self.min_subtotal)) < 0:
+            raise PricingError("min_subtotal must not be negative")
+
+    def is_active_on(self, day: date) -> bool:
+        """Return True when the coupon is usable on ``day`` (inclusive window)."""
+        if not self.active:
+            return False
+        if self.valid_from is not None and day < self.valid_from:
+            return False
+        if self.valid_until is not None and day > self.valid_until:
+            return False
+        return True
+
+
+class PricingEngine:
+    """Applies coupons to a basket and produces order quotes."""
+
+    def __init__(self, coupons: Iterable[Coupon] = ()) -> None:
+        self._coupons: Dict[str, Coupon] = {}
+        for coupon in coupons:
+            self.register_coupon(coupon)
+
+    def register_coupon(self, coupon: Coupon) -> None:
+        """Register (or replace) a coupon. Codes are stored as provided.
+
+        Known limitation (issue #9): codes are case-sensitive, so registering
+        ``SAVE10`` cannot be redeemed as ``save10``.
+        """
+        self._coupons[coupon.code] = coupon
+
+    def coupons(self) -> List[Coupon]:
+        return list(self._coupons.values())
+
+    def subtotal(self, items: Iterable[Tuple[object, int]]) -> Decimal:
+        """Sum ``unit_price * quantity`` for every item and round to cents."""
+        total = Decimal("0")
+        for unit_price, quantity in items:
+            if quantity <= 0:
+                raise PricingError("quantity must be positive")
+            total += Decimal(str(unit_price)) * quantity
+        return to_money(total)
+
+    def apply_coupon(
+        self, subtotal: Decimal, code: str, day: Optional[date] = None
+    ) -> Tuple[Decimal, Decimal]:
+        """Apply ``code`` to ``subtotal`` and return ``(discount, payable)``.
+
+        ``day`` is accepted for validity checks but currently ignored
+        (issue #17: validity windows are not enforced).
+        """
+        if code not in self._coupons:
+            raise PricingError(f"Unknown coupon: {code}")
+        coupon = self._coupons[code]
+        if not coupon.active:
+            raise PricingError(f"Coupon is not active: {code}")
+        subtotal = Decimal(str(subtotal))
+        if subtotal < Decimal(str(coupon.min_subtotal)):
+            raise PricingError("Order subtotal does not meet the coupon minimum")
+        if coupon.percent_off is not None:
+            # Issue #1: discount is not rounded to cents here, so totals can
+            # carry fractions of a cent (e.g. 0.001) into the invoice.
+            discount = subtotal * Decimal(coupon.percent_off) / Decimal(100)
+        else:
+            discount = min(Decimal(str(coupon.amount_off)), subtotal)
+        return discount, subtotal - discount
+
+    def quote(
+        self,
+        items: Iterable[Tuple[object, int]],
+        coupon_code: Optional[str] = None,
+        shipping_fee: object = Decimal("0"),
+        day: Optional[date] = None,
+    ) -> dict:
+        """Build a quote for ``items``.
+
+        Returns a dict with ``subtotal``, ``discount``, ``shipping`` and
+        ``total``. Issue #12: ``total`` currently excludes ``shipping``.
+        """
+        subtotal = self.subtotal(items)
+        discount = Decimal("0")
+        payable = subtotal
+        if coupon_code:
+            discount, payable = self.apply_coupon(subtotal, coupon_code, day=day)
+        shipping = to_money(shipping_fee)
+        if shipping < 0:
+            raise PricingError("shipping_fee must not be negative")
+        total = payable
+        return {
+            "subtotal": to_money(subtotal),
+            "discount": to_money(discount),
+            "shipping": shipping,
+            "total": to_money(total),
+        }
