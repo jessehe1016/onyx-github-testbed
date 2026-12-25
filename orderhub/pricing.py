@@ -13,6 +13,9 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from .utils import to_money
 
+# Proposal for issue #3: at most three coupons may be stacked on one order.
+MAX_STACKED_COUPONS = 3
+
 
 class PricingError(ValueError):
     """Raised when a pricing rule is violated (unknown coupon, minimum, ...)."""
@@ -114,6 +117,35 @@ class PricingEngine:
             discount = to_money(min(Decimal(str(coupon.amount_off)), subtotal))
         payable = to_money(subtotal - discount)
         return discount, payable
+
+    def apply_coupons(
+        self, subtotal: Decimal, codes: Iterable[str], day: Optional[date] = None
+    ) -> Tuple[Decimal, Decimal]:
+        """Stack several coupons in the given order (proposal for issue #3).
+
+        Discounts are applied sequentially: each coupon is evaluated against
+        the payable amount left by the previous coupon. The order therefore
+        matters (``percent`` then ``amount`` differs from ``amount`` then
+        ``percent``). The total discount can never exceed the subtotal.
+
+        Returns ``(total_discount, payable)``. Not merged to ``main`` yet;
+        :meth:`quote` still accepts a single ``coupon_code``.
+        """
+        stacked = [code.strip().upper() for code in codes]
+        if not stacked:
+            raise PricingError("at least one coupon code is required for stacking")
+        if len(stacked) > MAX_STACKED_COUPONS:
+            raise PricingError(
+                f"at most {MAX_STACKED_COUPONS} coupons can be stacked on one order"
+            )
+        if len(set(stacked)) != len(stacked):
+            raise PricingError("duplicate coupon code in stack")
+        running = to_money(subtotal)
+        total_discount = Decimal("0.00")
+        for code in stacked:
+            discount, running = self.apply_coupon(running, code, day=day)
+            total_discount = to_money(total_discount + discount)
+        return total_discount, to_money(running)
 
     def quote(
         self,
