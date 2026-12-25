@@ -35,19 +35,22 @@ class Inventory:
 
     Fixes #2: all mutating operations are serialised by a reentrant lock so
     that the availability check and the reservation write happen atomically.
+    Fixes #11: the low-stock threshold is configurable per instance.
     """
 
     DEFAULT_LOW_STOCK_THRESHOLD = 5
 
-    def __init__(self, catalog: Catalog) -> None:
+    def __init__(self, catalog: Catalog, low_stock_threshold: int = DEFAULT_LOW_STOCK_THRESHOLD) -> None:
         if catalog is None:
             raise InventoryError("catalog is required")
+        if isinstance(low_stock_threshold, bool) or not isinstance(low_stock_threshold, int):
+            raise InventoryError("low_stock_threshold must be an integer")
+        if low_stock_threshold < 0:
+            raise InventoryError("low_stock_threshold must not be negative")
         self.catalog = catalog
         self._items: Dict[str, StockItem] = {}
         self._lock = threading.RLock()
-        # Issue #11: the low-stock threshold is fixed at 5 and cannot be
-        # configured per deployment.
-        self.low_stock_threshold = self.DEFAULT_LOW_STOCK_THRESHOLD
+        self.low_stock_threshold = low_stock_threshold
 
     def _post_check_hook(self) -> None:
         """Test seam called between the availability check and the write.
