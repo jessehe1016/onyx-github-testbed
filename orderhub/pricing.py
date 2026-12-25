@@ -125,7 +125,7 @@ class PricingEngine:
         """Build a quote for ``items``.
 
         Returns a dict with ``subtotal``, ``discount``, ``shipping`` and
-        ``total``. Issue #12: ``total`` currently excludes ``shipping``.
+        ``total``. Fixes #12: ``total = to_money(payable + shipping)``.
         """
         subtotal = self.subtotal(items)
         discount = Decimal("0")
@@ -135,10 +135,10 @@ class PricingEngine:
         shipping = to_money(shipping_fee)
         if shipping < 0:
             raise PricingError("shipping_fee must not be negative")
-        total = payable
+        total = to_money(payable + shipping)
         return {
             "subtotal": to_money(subtotal),
             "discount": to_money(discount),
             "shipping": shipping,
-            "total": to_money(total),
+            "total": total,
         }
